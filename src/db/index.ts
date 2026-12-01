@@ -6,6 +6,7 @@ import * as schema from "./schema";
 import { SCHEMA_SQL } from "./migrate";
 import path from "path";
 import fs from "fs";
+import os from "os";
 
 export type AppDatabase = NodePgDatabase<typeof schema> | PgliteDatabase<typeof schema>;
 
@@ -63,11 +64,18 @@ export async function getDb(): Promise<AppDatabase> {
       return db;
     }
 
-    const dataDir =
-      process.env.PGLITE_DATA_DIR?.trim() ||
-      path.resolve(process.cwd(), ".pglite");
+    const defaultDataDir =
+      process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+        ? path.join(os.tmpdir(), ".pglite")
+        : path.resolve(process.cwd(), ".pglite");
+    let dataDir = process.env.PGLITE_DATA_DIR?.trim() || defaultDataDir;
     if (dataDir !== "memory://") {
-      fs.mkdirSync(dataDir, { recursive: true });
+      try {
+        fs.mkdirSync(dataDir, { recursive: true });
+      } catch {
+        // Fall back to in-memory PGlite if the runtime filesystem is read-only
+        dataDir = "memory://";
+      }
     }
     const pglite =
       dataDir === "memory://" ? new PGlite() : new PGlite(dataDir);
